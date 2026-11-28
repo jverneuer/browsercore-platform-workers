@@ -18,7 +18,7 @@ import { connect } from "cloudflare:sockets";
 import { createClient } from "@browsercore/fetch";
 import { createWorkersPlatform } from "@browsercore/platform-workers";
 
-/** Worker env bindings — none consumed yet; the seam is reserved. */
+/** Worker env bindings — none consumed by the demo. */
 interface Env {
     // Example: ORIGIN_HOST?: string;
 }

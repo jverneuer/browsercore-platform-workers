@@ -78,12 +78,11 @@ compression (`DecompressionError`, `UnsupportedEncodingError`), platform
 
 ## Platform semantics (contracts ≥ 0.2.6)
 
-Contracts 0.2.6 re-cut the `Platform` interface around two invariants; this adapter
+The `Platform` interface (contracts ≥ 0.2.6) is built around two invariants; this adapter
 implements both exactly:
 
 1. **Every bundle is optional.** A platform carries exactly the capabilities its runtime
-   has. The optionality exists so runtimes never have to FAKE capabilities they lack
-   (the pre-0.2.6 required `network.udp` forced UDP-less runtimes to ship a lying stub).
+   has. The optionality exists so runtimes never have to FAKE capabilities they lack.
    `createWorkersPlatform` provides every bundle Workers can back: network TCP+DNS,
    crypto, compression, events, telemetry, time. That's always valid: an
    implementation that provides more than a consumer requires satisfies the interface.
@@ -92,7 +91,7 @@ implements both exactly:
    follow the sanctioned pattern from `@browsercore/fetch`'s `proxyDialPlatform`:
    dereference defensively (`platform.network?.udp`) and raise a typed error naming the
    missing capability if a code path needs it.
-2. **`Time` is the canonical `Clock`.** The old `{ clock, scheduler }` bundle is gone;
+2. **`Time` is the canonical `Clock`.**
    `Time ≡ Clock = { now, monotonic, sleep, setTimeout(ms, fn), clearTimeout }` with an
    opaque `TimerHandle`. `workersTime` implements it over Web standards only:
    `now()` = `Date.now()` (wall epoch ms), `monotonic()` = `performance.now()`
@@ -111,22 +110,19 @@ implements both exactly:
   request-level concurrency at or below 6; or front concurrent fetches through a queue.
 - **Targets behind Cloudflare's proxy are unreachable via raw sockets.** Workers
   refuse `connect()` dials to Cloudflare-proxied destinations (loop protection),
-  and the failure comes back fast as a proxy-style `FetchError`. Confirmed
-  against `www.cloudflare.com` and `r.jina.ai` (2026-11-17); non-proxied hosts
-  like `tls.peet.ws` work fine. For Cloudflare-fronted hosts, use the Workers
+  and the failure comes back fast as a proxy-style `FetchError`; non-proxied hosts
+  like `tls.peet.ws` are reachable. For Cloudflare-fronted hosts, use the Workers
   built-in `fetch()` instead of the stack.
 - **No HTTP/3.** No UDP ⇒ no QUIC ⇒ `network.udp` is simply absent from the platform
   (see [Platform semantics](#platform-semantics-contracts--026)). Profiles must not offer
   `h3`/`alt-svc` upgrades on this adapter; HTTP/1.1 and HTTP/2 over TCP are unaffected.
 - **CPU time is paid-plan territory.** A TLS 1.3 handshake + HTTP/2 exchange in pure-TS
   noble crypto burns well past the free plan's 10 ms CPU cap. Run on a paid plan
-  (Bundled/Standard with higher CPU limits). The PoC was measured against Workers'
-  paid tier, not the free tier. (Observed 2026-11-17: single handshakes *did* complete
-  on a free-plan deploy (Cloudflare's free-tier CPU enforcement is bursty), but treat
-  free deploys as smoke tests, not throughput evidence.)
+  (Bundled/Standard with higher CPU limits); treat free deploys as smoke tests, not
+  throughput evidence.
 - **workerd's `node:crypto` rejects `KeyObject` in `Verify.verify()`/`Sign.sign()`
   options objects** (Node accepts both). The provider therefore feeds raw DER with
-  `format`/`type`: the one form both runtimes accept (fixed in 0.1.1, see
+  `format`/`type`: the one form both runtimes accept (see
   `WorkersCryptoProvider.verifySignature`). Unit tests run on Node and cannot catch
   this class of drift: when touching the crypto surface, extend
   `integration/platform.integration.test.ts`, which runs against real workerd.
@@ -153,21 +149,12 @@ manually, exactly like `@browsercore/crawlee`'s live gate:
    The demo fetches the peet.ws echo oracle **through the @browsercore stack** and
    returns its JSON.
 3. In the JSON, assert the fingerprint fields exactly (no prefix matching):
-   - `tls.ja4` must equal the golden real-Chrome JA4 the polyrepo pins:
-     **`t13d1516h2_8daaf6152771_d8a2da3f94cd`** (real Chrome 146 via tls.browserleaks.com,
-     2026-10-31; the same golden browsersmith's and crawlee's suites hold).
+   - `tls.ja4` must equal the golden Chrome 146 JA4 the polyrepo pins:
+     **`t13d1516h2_8daaf6152771_d8a2da3f94cd`** (the same golden browsersmith's and
+     crawlee's suites hold).
    - `http2.akamai_fingerprint` must equal
      **`1:65536;2:0;4:6291456;6:262144|15663105|0|m,a,s,p`**.
 4. Any drift means the wire is no longer browser-identical; treat it as a regression.
-
-**First live gate, 2026-11-17 (fixed build, real deployed Worker): PASS.** JA4 and
-`akamai_fingerprint` exact-golden-matched across 5 fetches (`tls.peet.ws` ×4,
-`tls.browserleaks.com` ×1), h2 negotiated, ~0.9–1.3 s wall per fetch. A same-day
-real-world probe (Airbnb Türkiye search through the stack) hit **no challenge** where
-plain-curl TLS was served a mismatched cached page, evidence Airbnb's edge
-distinguishes fingerprints at the TLS/H2 layer. Note Airbnb listings hydrate
-client-side (niobe GraphQL), so a raw HTML fetch of such SPA search pages returns
-the shell without results regardless of fingerprint.
 
 ## Development
 
@@ -179,13 +166,12 @@ npm test -- --coverage   # thresholds: 94% stmts / 92% branches
 npm run build
 ```
 
-Integration test against real workerd (not run in CI; needs the workerd binary;
-verified locally with workerd 2026-08-15 + `nodejs_compat`, 6/6 green; the suite
-proves the package loads and every adapter behaves inside actual workerd, including
+Integration test against real workerd (not run in CI; needs the workerd binary; the
+suite proves the package loads and every adapter behaves inside actual workerd, including
 `verifySignature` across all five TLS schemes with keys generated inside workerd):
 
 ```bash
-npm install --no-save @cloudflare/vitest-pool-workers   # deprecated → @cloudflare/vitest-plugin, still works
+npm install --no-save @cloudflare/vitest-pool-workers   # deprecated in favor of @cloudflare/vitest-plugin
 npx vitest run -c vitest.workers.config.ts
 ```
 
