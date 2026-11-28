@@ -13,13 +13,13 @@ is the one place `node:*` imports are allowed by design, except here there are e
 
 | Capability | Backend | Why |
 |---|---|---|
-| crypto | **pure noble** (`@noble/hashes`, `-ciphers`, `-curves`, `-post-quantum`) | The `CryptoProvider` contract is **synchronous**; WebCrypto is async-only. noble is pure TS: the identical code path runs on workerd, Node, and tests. AES-GCM, ChaCha20-Poly1305, X25519, P-256/P-384 ECDH, ML-KEM-768 (X25519MLKEM768 hybrid), HKDF/HMAC/SHA, all sync. |
+| crypto | **pure noble** (`@noble/hashes`, `-ciphers`, `-curves`, `-post-quantum`) | The `CryptoProvider` contract is **synchronous**; WebCrypto is async-only. noble is pure TS: the identical code path runs on workerd, Node, and tests. AES-GCM, ChaCha20-Poly1305, X25519, P-256/P-384 ECDH, ML-KEM-768 (X25519MLKEM768 hybrid), HKDF/HMAC/SHA, all sync. AES-128-CCM alone is deliberately unsupported (`UnsupportedAlgorithmError`) — no browser profile the stack ships offers it. |
 | signature verify | `node:crypto` compat | RSA-PSS/PKCS1 (and ECDSA) verify needs DER/SPKI + RSA, no noble equivalent. Requires `nodejs_compat` with `compatibility_date >= 2026-08-04` ("All node:crypto APIs fully supported"). |
 | TCP | `cloudflare:sockets` shim | ~180-line `Socket` bridge: sync-return `connect()`, `once("connect")` after `opened`, read pump over `readable`, promise-borne write backpressure (never emits `"drain"`), `end()` = half-close FIN, `destroy()` = `close()` + `"error"`? + `"close"(true)`. **`connect` is dependency-injected**: the Worker passes the real module binding, tests pass in-memory fakes. |
 | DNS | edge passthrough | Workers `connect()` resolves hostnames at the edge; `lookup` passes the name through unchanged. |
 | UDP | **absent** | **No UDP on Workers ⇒ no QUIC ⇒ no HTTP/3.** Contracts 0.2.6+ make every Platform bundle optional, so "no UDP" is expressed by omitting `network.udp` entirely: absence, not a throwing stub. Consumers that need it dereference defensively and raise their own typed error naming the capability. |
 | compression | `node:zlib` sync family (compat) | Mirrors browsersmith's Node zlib adapter one-for-one, including the browser-tolerant raw-deflate fallback. |
-| events | Map-based `EventProvider` | The 8-method contracts surface; no `node:events` on workerd. |
+| events | Map-based `EventProvider` | The 7-method contracts surface; no `node:events` on workerd. |
 | time | Web standards | The canonical `Clock` (contracts 0.2.6+: `Time ≡ Clock`): `now` (`Date.now`), `monotonic` in ms (`performance.now`), `sleep`, `setTimeout(ms, fn)` / `clearTimeout` over Web `setTimeout` with a boxed opaque `TimerHandle`; no `node:timers`. |
 
 ## Install
@@ -58,9 +58,9 @@ with [`examples/wrangler.jsonc`](examples/wrangler.jsonc)
 (`compatibility_date: "2026-08-04"`, `compatibility_flags: ["nodejs_compat"]`).
 
 **Import `createClient` from `@browsercore/fetch`, not from browsersmith's root barrel.**
-The barrel re-exports its eager Node platform singleton (`wiring.ts` builds
-`node:net`/`node:dns`/`node:dgram` adapters at import time), the tree-shaking trap the
-2026-11-16 feasibility audit flagged.
+The barrel statically re-exports browsersmith's Node platform adapters
+(`node:net`/`node:dns`/`node:dgram` are imported at module load), dead weight in a
+Workers bundle that supplies its own platform.
 
 ## The DI design: why `connect` is injected
 
@@ -71,7 +71,10 @@ parameter: the Worker passes the real `connect`, tests pass an in-memory duplex 
 the socket shim (`createWorkersNet`) is exercised against the same event semantics
 `@browsercore/transport` depends on. A platform built **without** `connect` still works
 for crypto/compression-only use; the first `network.tcp.connect()` throws a typed
-`MissingConnectError` naming the fix.
+`MissingConnectError` naming the fix. Every adapter failure is typed for `kind`
+narrowing — crypto (`CryptoError`, `UnsupportedAlgorithmError`, `DecryptError`),
+compression (`DecompressionError`, `UnsupportedEncodingError`), platform
+(`WorkersPlatformError`, `MissingConnectError`) — all re-exported from the package root.
 
 ## Platform semantics (contracts ≥ 0.2.6)
 
@@ -96,15 +99,16 @@ implements both exactly:
    (monotonic ms on workerd), `sleep`/`setTimeout`/`clearTimeout` over the global
    `setTimeout`/`clearTimeout`, with the timer token **boxed** (workerd returns
    a numeric id where Node returns a `Timeout` object; the box keeps the handle a
-   genuine opaque object on every runtime.
+   genuine opaque object on every runtime).
 
 ## Platform notes (read before deploying)
 
-- **Simultaneous connection limit: 6.** Workers caps simultaneously open `connect()` TCP
-  sockets at 6 per invocation. @browsercore's connection pooling will happily try to open
-  more under concurrency. Guidance: create the client per request (as the demo does),
-  close it in `finally`, set `idleTimeoutMs: 0`, and keep request-level concurrency at or
-  below 6; or front concurrent fetches through a queue.
+- **Simultaneous connection limit: 6.** Workers allows at most 6 connections per
+  invocation simultaneously waiting for response headers; once a connection's headers
+  arrive it stops counting against the cap. @browsercore's connection pooling will
+  happily try to open more under concurrency. Guidance: create the client per request
+  (as the demo does), close it in `finally`, set `idleTimeoutMs: 0`, and keep
+  request-level concurrency at or below 6; or front concurrent fetches through a queue.
 - **Targets behind Cloudflare's proxy are unreachable via raw sockets.** Workers
   refuse `connect()` dials to Cloudflare-proxied destinations (loop protection),
   and the failure comes back fast as a proxy-style `FetchError`. Confirmed
