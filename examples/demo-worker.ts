@@ -4,10 +4,9 @@
  * This file is example code, excluded from the package build; it typechecks
  * against `@cloudflare/workers-types` (or `wrangler types`) in your Worker
  * project. Notably it imports `createClient` from **@browsercore/fetch**
- * directly, NOT from browsersmith's root barrel — that barrel re-exports the
- * eager Node platform singleton (`wiring.ts`'s `platform = createPlatform()`
- * runs `node:net`/`node:dns`/`node:dgram` imports at module load), which is
- * the tree-shaking trap the 2026-11-16 feasibility audit flagged.
+ * directly, NOT from browsersmith's root barrel — that barrel statically
+ * re-exports browsersmith's Node platform adapters (`node:net`/`node:dns`/
+ * `node:dgram` are imported at module load), dead weight in a Workers bundle.
  *
  * Deploy: `npx wrangler deploy` from the directory holding wrangler.jsonc
  * (see examples/wrangler.jsonc). Do NOT point `main` at the npm package —
@@ -19,7 +18,7 @@ import { connect } from "cloudflare:sockets";
 import { createClient } from "@browsercore/fetch";
 import { createWorkersPlatform } from "@browsercore/platform-workers";
 
-/** Worker env bindings — none consumed yet; the seam is reserved. */
+/** Worker env bindings — none consumed by the demo. */
 interface Env {
     // Example: ORIGIN_HOST?: string;
 }
