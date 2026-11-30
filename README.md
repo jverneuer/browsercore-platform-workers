@@ -3,19 +3,19 @@
 [![npm version](https://img.shields.io/npm/v/@browsercore/platform-workers)](https://www.npmjs.com/package/@browsercore/platform-workers)
 [![CI](https://img.shields.io/github/actions/workflow/status/jverneuer/browsercore-platform-workers/ci.yml?label=ci)](https://github.com/jverneuer/browsercore-platform-workers/actions/workflows/ci.yml)
 
-**Cloudflare Workers Platform adapter for the @browsercore stack**: the composition root
-that lets `@browsercore/fetch` run browser-identical TLS (ClientHello, HTTP/2 SETTINGS,
-header order) on Workers, instead of through Node's runtime adapters.
+**Cloudflare Workers Platform adapter for the @browsercore stack.** It is the composition
+root that lets `@browsercore/fetch` run browser-identical TLS (ClientHello, HTTP/2 SETTINGS,
+header order) on Workers, without going through Node's runtime adapters.
 
-This package IS a runtime adapter: like browsersmith's `src/platform/*/node/` adapters, it
-is the one place `node:*` imports are allowed by design, except here there are exactly
-**two**, both compat-gated and documented at their import sites:
+Like browsersmith's `src/platform/*/node/` adapters, this package is a runtime adapter and
+the one place `node:*` imports are allowed. There are exactly two here, both compat-gated
+and documented at their import sites:
 
 | Capability | Backend | Why |
 |---|---|---|
-| crypto | **pure noble** (`@noble/hashes`, `-ciphers`, `-curves`, `-post-quantum`) | The `CryptoProvider` contract is **synchronous**; WebCrypto is async-only. noble is pure TS: the identical code path runs on workerd, Node, and tests. AES-GCM, ChaCha20-Poly1305, X25519, P-256/P-384 ECDH, ML-KEM-768 (X25519MLKEM768 hybrid), HKDF/HMAC/SHA, all sync. AES-128-CCM alone is deliberately unsupported (`UnsupportedAlgorithmError`) — no browser profile the stack ships offers it. |
+| crypto | **pure noble** (`@noble/hashes`, `-ciphers`, `-curves`, `-post-quantum`) | The `CryptoProvider` contract is **synchronous**; WebCrypto's SubtleCrypto API is async-only (`randomBytes` uses the synchronous `getRandomValues`). noble is pure TS: the identical code path runs on workerd, Node, and tests. AES-GCM, ChaCha20-Poly1305, X25519, P-256/P-384 ECDH, ML-KEM-768 (X25519MLKEM768 hybrid), HKDF/HMAC/SHA, all sync. AES-128-CCM alone is deliberately unsupported (`UnsupportedAlgorithmError`); no browser profile the stack ships offers it. |
 | signature verify | `node:crypto` compat | RSA-PSS/PKCS1 (and ECDSA) verify needs DER/SPKI + RSA, no noble equivalent. Requires `nodejs_compat` with `compatibility_date >= 2026-08-04` ("All node:crypto APIs fully supported"). |
-| TCP | `cloudflare:sockets` shim | ~180-line `Socket` bridge: sync-return `connect()`, `once("connect")` after `opened`, read pump over `readable`, promise-borne write backpressure (never emits `"drain"`), `end()` = half-close FIN, `destroy()` = `close()` + `"error"`? + `"close"(true)`. **`connect` is dependency-injected**: the Worker passes the real module binding, tests pass in-memory fakes. |
+| TCP | `cloudflare:sockets` shim | ~180-line `Socket` bridge: sync-return `connect()`, `once("connect")` after `opened`, read pump over `readable`, promise-borne write backpressure (never emits `"drain"`), `end()` = half-close FIN, `destroy()` = `close()`, then `"error"` if one is passed, then `"close"(true)`. **`connect` is dependency-injected**: the Worker passes the real module binding, tests pass in-memory fakes. |
 | DNS | edge passthrough | Workers `connect()` resolves hostnames at the edge; `lookup` passes the name through unchanged. |
 | UDP | **absent** | **No UDP on Workers ⇒ no QUIC ⇒ no HTTP/3.** Contracts 0.2.6+ make every Platform bundle optional, so "no UDP" is expressed by omitting `network.udp` entirely: absence, not a throwing stub. Consumers that need it dereference defensively and raise their own typed error naming the capability. |
 | compression | `node:zlib` sync family (compat) | Mirrors browsersmith's Node zlib adapter one-for-one, including the browser-tolerant raw-deflate fallback. |
@@ -72,9 +72,9 @@ the socket shim (`createWorkersNet`) is exercised against the same event semanti
 `@browsercore/transport` depends on. A platform built **without** `connect` still works
 for crypto/compression-only use; the first `network.tcp.connect()` throws a typed
 `MissingConnectError` naming the fix. Every adapter failure is typed for `kind`
-narrowing — crypto (`CryptoError`, `UnsupportedAlgorithmError`, `DecryptError`),
+narrowing: crypto (`CryptoError`, `UnsupportedAlgorithmError`, `DecryptError`),
 compression (`DecompressionError`, `UnsupportedEncodingError`), platform
-(`WorkersPlatformError`, `MissingConnectError`) — all re-exported from the package root.
+(`WorkersPlatformError`, `MissingConnectError`). All are re-exported from the package root.
 
 ## Platform semantics (contracts ≥ 0.2.6)
 
