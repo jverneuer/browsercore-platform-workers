@@ -2,10 +2,10 @@
  * {@link EventProvider} for Cloudflare Workers — a plain `Map`, no
  * `node:events`.
  *
- * workerd has no `EventEmitter`; the contracts surface (the 8-method
- * `EventProvider`) is all the stack consumes, so a minimal Map-based
- * implementation with EventEmitter-compatible semantics (once-fires-once,
- * `emit` returns whether anyone listened) is the whole adapter.
+ * workerd has no `EventEmitter`; the contracts `EventProvider` surface is all
+ * the stack consumes, so a minimal Map-based implementation with
+ * EventEmitter-compatible semantics (once-fires-once, `emit` returns whether
+ * anyone listened) is the whole adapter.
  *
  * @module
  */
